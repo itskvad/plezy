@@ -1091,9 +1091,11 @@ void _startNonessentialInitialization(SettingsService settings) {
 
   if (PlatformDetector.isDesktopOS()) {
     bestEffort('Discord RPC', DiscordRPCService.instance.initialize);
-    // Detection forks helper processes; resolve it here so the External Player
-    // settings page never has to wait on a cold probe.
-    bestEffort('External player detection', KnownPlayers.getForCurrentPlatform);
+    // Windows detection starts helper processes. Defer it until a caller needs
+    // the list of available players to avoid competing with startup and browsing.
+    if (!Platform.isWindows) {
+      bestEffort('External player detection', KnownPlayers.getForCurrentPlatform);
+    }
   }
 
   if (settings.read(SettingsService.crashReporting)) {
