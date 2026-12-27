@@ -326,6 +326,7 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
   Map<String, List<MediaFilterValue>> _mediaBrowserFilterValues = const {};
   final ValueNotifier<int> _currentFirstVisibleIndex = ValueNotifier<int>(0);
   LibraryAlphaScrollMetrics _scrollMetrics = LibraryAlphaScrollMetrics.empty;
+  Size? _gridArtworkSize;
 
   /// Reuses card widgets across delegate swaps so tab-level setStates
   /// (pagination, watch state, deletions) don't rebuild every realized card
@@ -1879,8 +1880,9 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
     final viewportHeight = pos.viewportDimension;
     if (!viewportHeight.isFinite) return;
     final firstVisible = _itemIndexFromScrollOffset(offset);
-    final itemWidth = _scrollMetrics.itemWidth;
-    final itemHeight = _scrollMetrics.itemHeight;
+    final isList = SettingsService.instance.read(SettingsService.viewMode) == ViewMode.list;
+    final itemWidth = isList ? _scrollMetrics.itemWidth : (_gridArtworkSize?.width ?? 0);
+    final itemHeight = isList ? _scrollMetrics.itemHeight : (_gridArtworkSize?.height ?? 0);
     if (itemWidth <= 0 || itemHeight <= 0) return;
 
     final visibleEnd = firstVisible + _scrollMetrics.visibleItemCount(viewportHeight);
@@ -2140,6 +2142,7 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
     final useFullCardLayout = fullCardLayout && !isMusicGrouping;
 
     if (viewMode == ViewMode.list) {
+      _gridArtworkSize = null;
       _setListScrollMetrics(density: libraryDensity, usesWideAspectRatio: useWideRatio, shape: browseShape);
     }
 
@@ -2164,6 +2167,12 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
           ? (crossAxisExtent) => crossAxisExtent + (rightPadding - 8.0)
           : null,
       onGridGeometry: (geometry) {
+        _gridArtworkSize = MediaGridDelegate.artworkSizeFor(
+          itemWidth: geometry.itemWidth,
+          useWideAspectRatio: useWideRatio,
+          fullBleedImage: useFullCardLayout,
+          shape: browseShape,
+        );
         _scrollMetrics = LibraryAlphaScrollMetrics(
           columnCount: geometry.columnCount,
           rowHeight: geometry.itemHeight + geometry.spacing,

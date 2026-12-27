@@ -23,6 +23,7 @@ class HeroCarouselBackdrop extends StatelessWidget {
     required this.currentIndex,
     required this.itemCount,
     required this.backdropBuilder,
+    this.reduceMotion = false,
   });
 
   /// Share of the viewport width a backdrop travels on its way in or out.
@@ -44,6 +45,9 @@ class HeroCarouselBackdrop extends StatelessWidget {
 
   final int itemCount;
 
+  /// Switch artwork immediately when the selected page changes.
+  final bool reduceMotion;
+
   /// Off-screen neighbours are built inactive so they do not rotate their
   /// backdrops.
   final HeroBackdropBuilder backdropBuilder;
@@ -64,11 +68,11 @@ class HeroCarouselBackdrop extends StatelessWidget {
     if (itemCount <= 0) return const SizedBox.shrink();
     final lastPage = itemCount - 1;
     final current = currentIndex.clamp(0, lastPage);
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final shouldReduceMotion = reduceMotion || MediaQuery.disableAnimationsOf(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         final viewport = constraints.biggest;
-        final drift = reduceMotion || viewport.isEmpty ? 0.0 : _driftFor(viewport.aspectRatio);
+        final drift = shouldReduceMotion || viewport.isEmpty ? 0.0 : _driftFor(viewport.aspectRatio);
         final artSize = Size(viewport.width * (1 + 2 * drift), viewport.height);
         return Stack(
           fit: StackFit.expand,
@@ -83,6 +87,7 @@ class HeroCarouselBackdrop extends StatelessWidget {
                 index: index,
                 settledPage: current,
                 drift: drift,
+                reduceMotion: reduceMotion,
                 child: backdropBuilder(context, index, index == current, artSize),
               ),
           ],
@@ -99,6 +104,7 @@ class _HeroBackdropLayer extends StatelessWidget {
     required this.index,
     required this.settledPage,
     required this.drift,
+    required this.reduceMotion,
     required this.child,
   });
 
@@ -109,6 +115,7 @@ class _HeroBackdropLayer extends StatelessWidget {
   /// Fraction of the viewport width this layer travels between settled and
   /// gone; it overflows the viewport by the same amount on each side.
   final double drift;
+  final bool reduceMotion;
   final Widget child;
 
   /// Live page position. [PageController.page] is already clamped to the
@@ -118,6 +125,9 @@ class _HeroBackdropLayer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (reduceMotion) {
+      return Opacity(opacity: index == settledPage ? 1.0 : 0.0, child: child);
+    }
     return AnimatedBuilder(
       animation: controller,
       child: FractionallySizedBox(widthFactor: 1 + 2 * drift, child: child),
