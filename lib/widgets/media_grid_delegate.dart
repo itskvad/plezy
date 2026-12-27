@@ -99,14 +99,29 @@ class MediaGridDelegate {
     bool fullBleedImage = false,
     CardShape? shape,
   }) {
+    final artwork = artworkSizeFor(
+      itemWidth: itemWidth,
+      useWideAspectRatio: useWideAspectRatio,
+      fullBleedImage: fullBleedImage,
+      shape: shape,
+    );
+    return artwork.height + (fullBleedImage ? 0 : MediaCard.gridCaptionBandHeight(context));
+  }
+
+  /// Logical artwork dimensions within the grid cell, shared with prefetch.
+  static Size artworkSizeFor({
+    required double itemWidth,
+    bool useWideAspectRatio = false,
+    bool fullBleedImage = false,
+    CardShape? shape,
+  }) {
     final imageAspectRatio = switch (_resolveShape(shape, useWideAspectRatio)) {
       CardShape.wide => GridLayoutConstants.episodeThumbnailAspectRatio,
       CardShape.square => GridLayoutConstants.squareAspectRatio,
       CardShape.poster => GridLayoutConstants.posterAspectRatio,
     };
-    if (fullBleedImage) return itemWidth / imageAspectRatio;
-    final imageWidth = itemWidth - MediaCard.gridCardPadding.horizontal;
-    return imageWidth / imageAspectRatio + MediaCard.gridCaptionBandHeight(context);
+    final imageWidth = fullBleedImage ? itemWidth : itemWidth - MediaCard.gridCardPadding.horizontal;
+    return Size(imageWidth, imageWidth / imageAspectRatio);
   }
 }
 

@@ -39,6 +39,7 @@ Future<PageController> _pump(
   Size viewSize = _phone,
   int initialPage = 1,
   bool disableAnimations = false,
+  bool reduceMotion = false,
 }) async {
   tester.view.physicalSize = viewSize;
   tester.view.devicePixelRatio = 1;
@@ -60,6 +61,7 @@ Future<PageController> _pump(
                 builder: (context, index, _) => HeroCarouselBackdrop(
                   controller: controller,
                   currentIndex: index,
+                  reduceMotion: reduceMotion,
                   itemCount: 4,
                   backdropBuilder: (context, index, active, artSize) => _Art(index, active: active),
                 ),
@@ -89,6 +91,22 @@ Future<TestGesture> _startDrag(WidgetTester tester, double direction) async {
 }
 
 void main() {
+  testWidgets('explicit reduced motion switches artwork with the selected page', (tester) async {
+    final controller = await _pump(tester, reduceMotion: true);
+    final gesture = await _startDrag(tester, -1);
+    await gesture.moveBy(const Offset(-140, 0));
+    await tester.pump();
+    expect(controller.page, inExclusiveRange(1.0, 1.5));
+    expect(_opacity(tester, 1), 1.0);
+    expect(_opacity(tester, 2), 0.0);
+    await gesture.moveBy(const Offset(-100, 0));
+    await tester.pump();
+    expect(_opacity(tester, 1), 0.0);
+    expect(_opacity(tester, 2), 1.0);
+    await gesture.up();
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('settled page shows only its artwork; neighbours are mounted but transparent', (tester) async {
     await _pump(tester);
 

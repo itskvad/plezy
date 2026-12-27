@@ -1397,41 +1397,45 @@ class _DiscoverScreenState extends State<DiscoverScreen>
   /// sliding two images past each other with a hard seam (#2660).
   Widget _buildHeroBackdrop(double heroHeight) {
     final isTv = PlatformDetector.isTV();
+    final artwork = ValueListenableBuilder<int>(
+      valueListenable: _heroIndex,
+      builder: (context, heroIndex, _) => HeroCarouselBackdrop(
+        controller: _heroController,
+        reduceMotion: _disableHeroAutoScroll,
+        currentIndex: heroIndex,
+        itemCount: _onDeck.length,
+        backdropBuilder: (context, index, active, artSize) =>
+            _buildHeroArtwork(_onDeck[index], heroHeight, artSize: artSize, active: active),
+      ),
+    );
     return IgnorePointer(
       child: Stack(
         fit: StackFit.expand,
         clipBehavior: Clip.none,
         children: [
-          // Vertical-scroll parallax plus a fade/zoom when the hero first shows.
+          // Reduced Windows effects keep the backdrop still while scrolling.
           ClipRect(
-            child: AnimatedBuilder(
-              animation: _scrollController,
-              builder: (context, child) {
-                final scrollOffset = _scrollController.hasClients ? _scrollController.offset : 0.0;
-                return Transform.translate(offset: Offset(0, scrollOffset * 0.3), child: child);
-              },
-              child: TweenAnimationBuilder<double>(
-                tween: Tween(begin: 0.0, end: 1.0),
-                duration: const Duration(milliseconds: 800),
-                curve: Curves.easeOut,
-                builder: (context, value, child) {
-                  return Transform.scale(
-                    scale: 1.0 + (0.1 * (1 - value)),
-                    child: Opacity(opacity: value, child: child),
-                  );
-                },
-                child: ValueListenableBuilder<int>(
-                  valueListenable: _heroIndex,
-                  builder: (context, heroIndex, _) => HeroCarouselBackdrop(
-                    controller: _heroController,
-                    currentIndex: heroIndex,
-                    itemCount: _onDeck.length,
-                    backdropBuilder: (context, index, active, artSize) =>
-                        _buildHeroArtwork(_onDeck[index], heroHeight, artSize: artSize, active: active),
+            child: _disableHeroAutoScroll
+                ? artwork
+                : AnimatedBuilder(
+                    animation: _scrollController,
+                    builder: (context, child) {
+                      final scrollOffset = _scrollController.hasClients ? _scrollController.offset : 0.0;
+                      return Transform.translate(offset: Offset(0, scrollOffset * 0.3), child: child);
+                    },
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween(begin: 0.0, end: 1.0),
+                      duration: const Duration(milliseconds: 800),
+                      curve: Curves.easeOut,
+                      builder: (context, value, child) {
+                        return Transform.scale(
+                          scale: 1.0 + (0.1 * (1 - value)),
+                          child: Opacity(opacity: value, child: child),
+                        );
+                      },
+                      child: artwork,
+                    ),
                   ),
-                ),
-              ),
-            ),
           ),
           // Gradient Overlay - blends into scaffold background. Rasterised:
           // Impeller's GLES gradient shader over the artwork pushed raster

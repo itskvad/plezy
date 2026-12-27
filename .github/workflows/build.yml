@@ -493,7 +493,7 @@ jobs:
         if: matrix.arch == 'x64'
         shell: pwsh
         run: |
-          flutter test test/services/home_carousel_policy_test.dart test/services/discover_home_cache_test.dart test/services/image_cache_service_test.dart test/screens/startup_bind_recovery_test.dart test/providers/discover_provider_test.dart test/mixins/paginated_item_loader_test.dart test/services/multi_server_manager_test.dart test/services/display_mode_service_test.dart test/screens/video_player/player_text_input_navigation_test.dart test/widgets/video_controls_select_key_test.dart test/services/fullscreen_state_manager_test.dart
+          flutter test test/widgets/media_grid_artwork_size_test.dart test/widgets/hero_carousel_backdrop_test.dart test/services/home_carousel_policy_test.dart test/services/discover_home_cache_test.dart test/services/image_cache_service_test.dart test/screens/startup_bind_recovery_test.dart test/providers/discover_provider_test.dart test/mixins/paginated_item_loader_test.dart test/services/multi_server_manager_test.dart test/services/display_mode_service_test.dart test/screens/video_player/player_text_input_navigation_test.dart test/widgets/video_controls_select_key_test.dart test/services/fullscreen_state_manager_test.dart
           if ($LASTEXITCODE -ne 0) {
             throw 'Patched Windows regression tests failed.'
           }
