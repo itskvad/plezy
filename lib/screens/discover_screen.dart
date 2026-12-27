@@ -1293,26 +1293,27 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                       mainAxisAlignment: .center,
                       children: [
                         // Pause/Play button
-                        if (!_disableHeroAutoScroll) ClickableCursor(
-                          child: GestureDetector(
-                            onTap: () {
-                              if (_isAutoScrollPaused) {
-                                _resumeAutoScroll();
-                              } else {
-                                _pauseAutoScroll();
-                              }
-                            },
-                            child: AppIcon(
-                              _isAutoScrollPaused ? Symbols.play_arrow_rounded : Symbols.pause_rounded,
-                              fill: 1,
-                              color: Theme.of(context).colorScheme.onSurface,
-                              size: 18,
-                              semanticLabel: _isAutoScrollPaused
-                                  ? t.accessibility.autoScrollPlay
-                                  : t.accessibility.autoScrollPause,
+                        if (!_disableHeroAutoScroll)
+                          ClickableCursor(
+                            child: GestureDetector(
+                              onTap: () {
+                                if (_isAutoScrollPaused) {
+                                  _resumeAutoScroll();
+                                } else {
+                                  _pauseAutoScroll();
+                                }
+                              },
+                              child: AppIcon(
+                                _isAutoScrollPaused ? Symbols.play_arrow_rounded : Symbols.pause_rounded,
+                                fill: 1,
+                                color: Theme.of(context).colorScheme.onSurface,
+                                size: 18,
+                                semanticLabel: _isAutoScrollPaused
+                                    ? t.accessibility.autoScrollPlay
+                                    : t.accessibility.autoScrollPause,
+                              ),
                             ),
                           ),
-                        ),
                         const SizedBox(width: 8),
                         ValueListenableBuilder<int>(
                           valueListenable: _heroIndex,
