@@ -3,6 +3,7 @@ import '../media/ids.dart';
 import 'dart:io' show Platform;
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:plezy/widgets/app_icon.dart';
 import '../widgets/server_activities_button.dart';
@@ -42,6 +43,8 @@ import '../profiles/profile.dart';
 import '../profiles/profile_activation.dart';
 import '../profiles/profile_avatar.dart';
 import '../services/settings_service.dart';
+import '../services/device_performance.dart';
+import '../services/home_carousel_policy.dart';
 import '../widgets/settings_builder.dart';
 import '../widgets/fitting_title_text.dart';
 import '../widgets/tv_browse_rail.dart';
@@ -106,6 +109,19 @@ class _DiscoverScreenState extends State<DiscoverScreen>
   bool _heroFocusPausedAutoScroll = false;
   final TvSpotlightController _spotlight = TvSpotlightController();
   bool _isTabVisible = true;
+  late final ValueListenable<VisualEffectsSetting> _visualEffects;
+
+  bool get _disableHeroAutoScroll =>
+      suppressHomeCarouselAutoScroll(isWindows: Platform.isWindows, effects: _visualEffects.value);
+
+  void _onVisualEffectsChanged() {
+    if (!Platform.isWindows || !mounted) return;
+    _autoScrollTimer?.cancel();
+    _stopIndicatorProgress();
+    _indicatorProgress.value = 0;
+    if (_isTabVisible && !_isAutoScrollPaused) _startAutoScroll();
+    setState(() {});
+  }
 
   bool _initialLoadComplete = false;
   bool _pendingTvBrowseRailFocus = false;
@@ -392,6 +408,8 @@ class _DiscoverScreenState extends State<DiscoverScreen>
   @override
   void initState() {
     super.initState();
+    _visualEffects = SettingsService.instance.listenable(SettingsService.visualEffects);
+    if (Platform.isWindows) _visualEffects.addListener(_onVisualEffectsChanged);
     WidgetsBinding.instance.addObserver(this);
     _heroFocusNode = FocusNode(debugLabel: 'hero_section');
     _heroFocusNode.addListener(_onHeroFocusChanged);
@@ -514,6 +532,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
 
   @override
   void dispose() {
+    if (Platform.isWindows) _visualEffects.removeListener(_onVisualEffectsChanged);
     _discover.removeListener(_onDiscoverChanged);
     WidgetsBinding.instance.removeObserver(this);
     _autoScrollTimer?.cancel();
@@ -551,7 +570,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
 
   void _startAutoScroll() {
     _autoScrollTimer?.cancel();
-    if (PlatformDetector.isTV()) return;
+    if (_disableHeroAutoScroll || PlatformDetector.isTV()) return;
     if (_isAutoScrollPaused) return;
 
     _startIndicatorProgress();
@@ -567,7 +586,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
       _heroController.animateToPage(nextPage, duration: const Duration(milliseconds: 500), curve: Curves.easeInOut);
       // Wait for page transition to complete before resetting progress
       Future.delayed(const Duration(milliseconds: 500), () {
-        if (mounted && !_isAutoScrollPaused) {
+        if (mounted && !_isAutoScrollPaused && !_disableHeroAutoScroll && _isTabVisible) {
           _startIndicatorProgress();
         }
       });
@@ -1275,26 +1294,27 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                       mainAxisAlignment: .center,
                       children: [
                         // Pause/Play button
-                        ClickableCursor(
-                          child: GestureDetector(
-                            onTap: () {
-                              if (_isAutoScrollPaused) {
-                                _resumeAutoScroll();
-                              } else {
-                                _pauseAutoScroll();
-                              }
-                            },
-                            child: AppIcon(
-                              _isAutoScrollPaused ? Symbols.play_arrow_rounded : Symbols.pause_rounded,
-                              fill: 1,
-                              color: Theme.of(context).colorScheme.onSurface,
-                              size: 18,
-                              semanticLabel: _isAutoScrollPaused
-                                  ? t.accessibility.autoScrollPlay
-                                  : t.accessibility.autoScrollPause,
+                        if (!_disableHeroAutoScroll)
+                          ClickableCursor(
+                            child: GestureDetector(
+                              onTap: () {
+                                if (_isAutoScrollPaused) {
+                                  _resumeAutoScroll();
+                                } else {
+                                  _pauseAutoScroll();
+                                }
+                              },
+                              child: AppIcon(
+                                _isAutoScrollPaused ? Symbols.play_arrow_rounded : Symbols.pause_rounded,
+                                fill: 1,
+                                color: Theme.of(context).colorScheme.onSurface,
+                                size: 18,
+                                semanticLabel: _isAutoScrollPaused
+                                    ? t.accessibility.autoScrollPlay
+                                    : t.accessibility.autoScrollPause,
+                              ),
                             ),
                           ),
-                        ),
                         const SizedBox(width: 8),
                         ValueListenableBuilder<int>(
                           valueListenable: _heroIndex,
@@ -1307,7 +1327,17 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                                 final isActive = heroIndex == index;
                                 final dotSize = _getDotSize(index, range.start, range.end);
 
-                                return isActive
+                                return isActive && _disableHeroAutoScroll
+                                    ? Container(
+                                        margin: const EdgeInsets.symmetric(horizontal: 4),
+                                        width: dotSize * 3,
+                                        height: dotSize,
+                                        decoration: BoxDecoration(
+                                          color: Theme.of(context).colorScheme.onSurface,
+                                          borderRadius: BorderRadius.circular(dotSize / 2),
+                                        ),
+                                      )
+                                    : isActive
                                     ? ValueListenableBuilder<double>(
                                         valueListenable: _indicatorProgress,
                                         builder: (context, progress, child) {
