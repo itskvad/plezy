@@ -21,6 +21,9 @@ enum StartupTimingEvent {
   cachedHomeReady,
   networkHubsReady,
   networkOnDeckReady,
+  homeLibraryDiscovery,
+  homeHubFanOut,
+  homeHubPostProcessing,
   homeContentFrame;
 
   static StartupTimingEvent fromPhase(StartupPhase phase) => switch (phase) {
@@ -129,12 +132,16 @@ class StartupTimings {
   int now() => _now();
 
   /// Each event is emitted at most once per recorder lifetime.
-  void mark(StartupTimingEvent event, {int? startedAt}) {
+  void mark(StartupTimingEvent event, {int? startedAt, int? durationMs}) {
     if (!_seen.add(event)) return;
     final end = _now();
     final line =
         '${event.name} elapsed_ms=${end - _start}'
-        '${startedAt == null ? '' : ' duration_ms=${end - startedAt}'}';
+        '${durationMs != null
+            ? ' duration_ms=$durationMs'
+            : startedAt == null
+            ? ''
+            : ' duration_ms=${end - startedAt}'}';
     _lines.add(line);
     _emit(line);
     if (event == StartupTimingEvent.appFrame) _appReady = true;
