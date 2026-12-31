@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plezy/services/settings_service.dart';
@@ -28,6 +29,9 @@ void main() {
   bool acceptsAv1() => VideoDecodeCapabilities.accepts(RankedVideoCodec.av1);
 
   setUp(() {
+    final previousPlatform = debugDefaultTargetPlatformOverride;
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = previousPlatform);
     VideoDecodeCapabilities.debugReset();
     addTearDown(VideoDecodeCapabilities.debugReset);
   });
@@ -63,6 +67,20 @@ void main() {
 
     await VideoDecodeCapabilities.getInstance();
 
+    expect(acceptsHevc(), isTrue);
+    expect(acceptsAv1(), isTrue);
+    expect(VideoDecodeCapabilities.describeSync(), 'unprobed');
+  });
+
+  test('Windows skips the unsupported probe and keeps both codecs advertised', () async {
+    final previousPlatform = debugDefaultTargetPlatformOverride;
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = previousPlatform);
+    final calls = stubProbe(<String, Object?>{'hevc': false, 'av1': false});
+
+    await VideoDecodeCapabilities.getInstance();
+
+    expect(calls, isEmpty);
     expect(acceptsHevc(), isTrue);
     expect(acceptsAv1(), isTrue);
     expect(VideoDecodeCapabilities.describeSync(), 'unprobed');

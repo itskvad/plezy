@@ -39,6 +39,7 @@ import 'optimized_media_image.dart';
 import 'rasterized_gradient.dart';
 import 'settings_builder.dart';
 import 'sliver_child_memo.dart';
+import 'tv_browse_hub_state.dart';
 
 const _inactiveArtworkDimAlpha = 0.3;
 
@@ -544,7 +545,7 @@ class TvBrowseRailState extends State<TvBrowseRail> with TickerProviderStateMixi
       _cardMemos.removeWhere((key, _) => !liveHubKeys.contains(key));
     }
     final trailingStateChanged = _hasTrailingStateChanged(widget.hubs);
-    final hubStateChanged = trailingStateChanged || !_hasSameHubState(oldWidget.hubs, widget.hubs);
+    final hubStateChanged = trailingStateChanged || !sameBrowseHubsState(oldWidget.hubs, widget.hubs);
     final initialSelectionChanged =
         oldWidget.initialHubId != widget.initialHubId || oldWidget.initialItemId != widget.initialItemId;
 
@@ -651,28 +652,8 @@ class TvBrowseRailState extends State<TvBrowseRail> with TickerProviderStateMixi
     _cardMemos[_hubKey(hubs[hubIndex])]?.remove(itemIndex);
   }
 
-  bool _hasSameHubState(List<MediaHub> oldHubs, List<MediaHub> newHubs) {
-    if (oldHubs.length != newHubs.length) return false;
-    for (var i = 0; i < oldHubs.length; i++) {
-      if (_hubStateChanged(oldHubs, newHubs, i)) return false;
-    }
-    return true;
-  }
-
-  bool _hubStateChanged(List<MediaHub> oldHubs, List<MediaHub> newHubs, int index) {
-    if (index < 0 || index >= oldHubs.length || index >= newHubs.length) return true;
-    final oldHub = oldHubs[index];
-    final newHub = newHubs[index];
-    if (_hubKey(oldHub) != _hubKey(newHub) ||
-        oldHub.more != newHub.more ||
-        oldHub.items.length != newHub.items.length) {
-      return true;
-    }
-    for (var j = 0; j < oldHub.items.length; j++) {
-      if (oldHub.items[j].globalKey != newHub.items[j].globalKey) return true;
-    }
-    return false;
-  }
+  bool _hubStateChanged(List<MediaHub> oldHubs, List<MediaHub> newHubs, int index) =>
+      browseHubStateChanged(oldHubs, newHubs, index);
 
   bool _hasTrailingStateChanged(List<MediaHub> hubs) {
     for (final hub in hubs) {
@@ -1131,7 +1112,7 @@ class TvBrowseRailState extends State<TvBrowseRail> with TickerProviderStateMixi
   /// unique within one server; Discover aggregates hubs from several servers, so
   /// prefix the server id to keep two same-id hubs from sharing rail state
   /// (scroll position, metrics, card GlobalKeys, focus memory).
-  String _hubKey(MediaHub hub) => '${hub.serverId ?? ''}:${hub.id}';
+  String _hubKey(MediaHub hub) => browseHubKey(hub);
 
   GlobalKey<MediaCardState> _cardKeyFor(MediaHub hub, int itemIndex) {
     return _mediaCardKeys.putIfAbsent('${_hubKey(hub)}:$itemIndex', () => GlobalKey<MediaCardState>());
