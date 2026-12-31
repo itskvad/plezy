@@ -66,9 +66,28 @@ class DiscoverHomeCache {
     final timings = StartupTimings.enabled ? StartupTimings.instance : null;
     final started = timings?.now();
     try {
-      final file = File(await _path(profileId));
-      if (!await file.exists()) return null;
-      final raw = await file.readAsString();
+      final pathStarted = timings?.now();
+      late final File file;
+      try {
+        file = File(await _path(profileId));
+      } finally {
+        timings?.mark(StartupTimingEvent.homeSnapshotPath, startedAt: pathStarted);
+      }
+      final existsStarted = timings?.now();
+      late final bool exists;
+      try {
+        exists = await file.exists();
+      } finally {
+        timings?.mark(StartupTimingEvent.homeSnapshotExists, startedAt: existsStarted);
+      }
+      if (!exists) return null;
+      final readStarted = timings?.now();
+      late final String raw;
+      try {
+        raw = await file.readAsString();
+      } finally {
+        timings?.mark(StartupTimingEvent.homeSnapshotFileRead, startedAt: readStarted);
+      }
       timings?.mark(StartupTimingEvent.homeSnapshotRead, startedAt: started);
       final decodeStarted = timings?.now();
       try {

@@ -655,6 +655,7 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
     final cache = _homeCache;
     final owner = profileId;
     if (cache == null || owner == null || owner.isEmpty) return;
+    if (StartupTimings.enabled) StartupTimings.instance.mark(StartupTimingEvent.cacheHydrationStart);
     try {
       final snapshot = await cache.read(owner);
       if (isDisposed || snapshot == null) return;

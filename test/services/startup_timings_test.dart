@@ -5,6 +5,38 @@ import 'package:plezy/services/startup_diagnostics.dart';
 import 'package:plezy/services/startup_timings.dart';
 
 void main() {
+  test('startup gap markers emit fixed labels and numeric durations', () {
+    var time = 0;
+    final lines = <String>[];
+    final timings = StartupTimings(now: () => time, emit: lines.add);
+    const events = [
+      StartupTimingEvent.initialProfileReload,
+      StartupTimingEvent.profileReload,
+      StartupTimingEvent.connectionBootstrap,
+      StartupTimingEvent.connectionPrune,
+      StartupTimingEvent.connectivityWait,
+      StartupTimingEvent.connectionList,
+      StartupTimingEvent.initialLink,
+      StartupTimingEvent.binderStart,
+      StartupTimingEvent.bindFirstOnlineOrSettle,
+      StartupTimingEvent.downloadMetadataRefresh,
+      StartupTimingEvent.routeHandoff,
+      StartupTimingEvent.cacheHydrationStart,
+      StartupTimingEvent.homeSnapshotPath,
+      StartupTimingEvent.homeSnapshotExists,
+      StartupTimingEvent.homeSnapshotFileRead,
+    ];
+    for (final event in events) {
+      final start = time;
+      time += 4;
+      timings.mark(event, startedAt: start);
+    }
+    expect(lines, hasLength(events.length));
+    for (var i = 0; i < events.length; i++) {
+      expect(lines[i], '${events[i].name} elapsed_ms=${(i + 1) * 4} duration_ms=4');
+    }
+  });
+
   test('replaces the timing snapshot and removes staging after successive writes', () async {
     final directory = await Directory.systemTemp.createTemp('plezy-timing-test-');
     addTearDown(() => directory.delete(recursive: true));

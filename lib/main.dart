@@ -2320,13 +2320,28 @@ class _SetupScreenState extends State<SetupScreen> with MountedSetStateMixin {
           profileRegistry: profileRegistry,
           plexHome: context.read<PlexHomeService>(),
         );
-        await bootstrap.run();
-        final pruned = await ProfileConnectionCleanup(
-          profileConnections: profileConnections,
-          connections: connRegistry,
-          storage: storage,
-          serverManager: serverManager,
-        ).pruneUnreferencedJellyfinConnections();
+        final bootstrapStarted = StartupTimings.enabled ? StartupTimings.instance.now() : null;
+        try {
+          await bootstrap.run();
+        } finally {
+          if (StartupTimings.enabled) {
+            StartupTimings.instance.mark(StartupTimingEvent.connectionBootstrap, startedAt: bootstrapStarted);
+          }
+        }
+        final pruneStarted = StartupTimings.enabled ? StartupTimings.instance.now() : null;
+        late final int pruned;
+        try {
+          pruned = await ProfileConnectionCleanup(
+            profileConnections: profileConnections,
+            connections: connRegistry,
+            storage: storage,
+            serverManager: serverManager,
+          ).pruneUnreferencedJellyfinConnections();
+        } finally {
+          if (StartupTimings.enabled) {
+            StartupTimings.instance.mark(StartupTimingEvent.connectionPrune, startedAt: pruneStarted);
+          }
+        }
         if (pruned > 0) {
           appLogger.i('Setup: pruned $pruned unreferenced MediaBrowser connection${pruned == 1 ? '' : 's'}');
         }
@@ -2334,7 +2349,14 @@ class _SetupScreenState extends State<SetupScreen> with MountedSetStateMixin {
         // migration. Reload after bootstrap so copied Plex Home users and the
         // selected active profile are visible before setup decides binding is
         // already settled and navigates to MainScreen.
-        await activeProfiles.reloadFromStorage();
+        final initialReloadStarted = StartupTimings.enabled ? StartupTimings.instance.now() : null;
+        try {
+          await activeProfiles.reloadFromStorage();
+        } finally {
+          if (StartupTimings.enabled) {
+            StartupTimings.instance.mark(StartupTimingEvent.initialProfileReload, startedAt: initialReloadStarted);
+          }
+        }
       } catch (e, st) {
         appLogger.w('Boot-time migration failed', error: e, stackTrace: st);
       }
@@ -2344,7 +2366,15 @@ class _SetupScreenState extends State<SetupScreen> with MountedSetStateMixin {
     // below. It never skips connecting: `none` means "no internet-capable
     // adapter", and a loopback or LAN-without-WAN server is still reachable
     // (#2505). The bounded check has been running alongside local setup.
-    final hasNetwork = !(await connectivityFuture).contains(ConnectivityResult.none);
+    final connectivityStarted = StartupTimings.enabled ? StartupTimings.instance.now() : null;
+    late final bool hasNetwork;
+    try {
+      hasNetwork = !(await connectivityFuture).contains(ConnectivityResult.none);
+    } finally {
+      if (StartupTimings.enabled) {
+        StartupTimings.instance.mark(StartupTimingEvent.connectivityWait, startedAt: connectivityStarted);
+      }
+    }
 
     unawaited(
       Sentry.addBreadcrumb(Breadcrumb(message: 'Network check done: hasNetwork=$hasNetwork', category: 'setup')),
@@ -2360,7 +2390,14 @@ class _SetupScreenState extends State<SetupScreen> with MountedSetStateMixin {
     final connectionRegistry = context.read<ConnectionRegistry>();
     final List<Connection> allConnections;
     try {
-      allConnections = await connectionRegistry.list();
+      final listStarted = StartupTimings.enabled ? StartupTimings.instance.now() : null;
+      try {
+        allConnections = await connectionRegistry.list();
+      } finally {
+        if (StartupTimings.enabled) {
+          StartupTimings.instance.mark(StartupTimingEvent.connectionList, startedAt: listStarted);
+        }
+      }
       AndroidExitDiagnostics.markStartupPhase(AndroidStartupPhase.credentialsLoaded);
     } catch (e, st) {
       // Defence-in-depth: a DB-open failure here used to propagate
@@ -2421,7 +2458,14 @@ class _SetupScreenState extends State<SetupScreen> with MountedSetStateMixin {
     // profile to bind. `initialize` is fire-and-forget at provider creation,
     // so awaiting here pulls control through the same future and triggers
     // the listener-driven rebind synchronously.
-    await activeProfile.reloadFromStorage();
+    final reloadStarted = StartupTimings.enabled ? StartupTimings.instance.now() : null;
+    try {
+      await activeProfile.reloadFromStorage();
+    } finally {
+      if (StartupTimings.enabled) {
+        StartupTimings.instance.mark(StartupTimingEvent.profileReload, startedAt: reloadStarted);
+      }
+    }
     if (!mounted) return;
 
     if (activeProfile.active == null && activeProfile.profiles.isEmpty) {
@@ -2440,7 +2484,12 @@ class _SetupScreenState extends State<SetupScreen> with MountedSetStateMixin {
     // still asks for its PIN; backing out drops the link and, since nothing
     // is bound, shows the picker.
     final deepLinks = DeepLinkService.instance;
-    await deepLinks.fetchInitialLink();
+    final linkStarted = StartupTimings.enabled ? StartupTimings.instance.now() : null;
+    try {
+      await deepLinks.fetchInitialLink();
+    } finally {
+      if (StartupTimings.enabled) StartupTimings.instance.mark(StartupTimingEvent.initialLink, startedAt: linkStarted);
+    }
     if (!mounted) return;
     final linkProfile = deepLinks.claimStartupProfile(activeProfile.profiles);
     final linkSwitches = linkProfile != null && linkProfile.id != activeProfile.activeId;
@@ -2450,7 +2499,14 @@ class _SetupScreenState extends State<SetupScreen> with MountedSetStateMixin {
       // network the initial bind stays PIN-free: plex.tv cannot verify a PIN,
       // and the capped wait below would navigate out from under the dialog.
       AndroidExitDiagnostics.markStartupPhase(AndroidStartupPhase.bindingStarted);
-      binder.start(allowInitialPinPrompt: hasNetwork);
+      final binderStarted = StartupTimings.enabled ? StartupTimings.instance.now() : null;
+      try {
+        binder.start(allowInitialPinPrompt: hasNetwork);
+      } finally {
+        if (StartupTimings.enabled) {
+          StartupTimings.instance.mark(StartupTimingEvent.binderStart, startedAt: binderStarted);
+        }
+      }
 
       if (linkSwitches) {
         // Waits for the profile's bind, like the picker's switch.
@@ -2487,12 +2543,19 @@ class _SetupScreenState extends State<SetupScreen> with MountedSetStateMixin {
         // services on settle and OfflineModeProvider owns the no-server
         // verdict, so the old "No servers available" race stays covered.
         // Without a network the bind-settle wait is capped, as before.
-        enteredBeforeBindSettled = await waitForFirstOnlineServerOrBindSettle(
-          progress: _serverManagerFromContext().connectProgressStream,
-          onlineServerIds: () => _serverManagerFromContext().onlineServerIds.toSet(),
-          bindSettled: awaitStartupBindSettle(activeProfile.awaitBindingSettle(), hasNetwork: hasNetwork),
-          onBindSettled: (succeeded) => bindingSucceeded = succeeded,
-        );
+        final bindStarted = StartupTimings.enabled ? StartupTimings.instance.now() : null;
+        try {
+          enteredBeforeBindSettled = await waitForFirstOnlineServerOrBindSettle(
+            progress: _serverManagerFromContext().connectProgressStream,
+            onlineServerIds: () => _serverManagerFromContext().onlineServerIds.toSet(),
+            bindSettled: awaitStartupBindSettle(activeProfile.awaitBindingSettle(), hasNetwork: hasNetwork),
+            onBindSettled: (succeeded) => bindingSucceeded = succeeded,
+          );
+        } finally {
+          if (StartupTimings.enabled) {
+            StartupTimings.instance.mark(StartupTimingEvent.bindFirstOnlineOrSettle, startedAt: bindStarted);
+          }
+        }
         if (!mounted) return;
       }
       AndroidExitDiagnostics.markStartupPhase(AndroidStartupPhase.bindingSettled);
@@ -2520,11 +2583,19 @@ class _SetupScreenState extends State<SetupScreen> with MountedSetStateMixin {
           }),
         );
       } else {
-        await downloadProvider.refreshMetadataFromCache();
+        final metadataStarted = StartupTimings.enabled ? StartupTimings.instance.now() : null;
+        try {
+          await downloadProvider.refreshMetadataFromCache();
+        } finally {
+          if (StartupTimings.enabled) {
+            StartupTimings.instance.mark(StartupTimingEvent.downloadMetadataRefresh, startedAt: metadataStarted);
+          }
+        }
         if (!mounted) return;
       }
 
       AndroidExitDiagnostics.markStartupPhase(AndroidStartupPhase.mainScreen);
+      if (StartupTimings.enabled) StartupTimings.instance.mark(StartupTimingEvent.routeHandoff);
       unawaited(
         Navigator.pushReplacement(
           context,
