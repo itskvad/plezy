@@ -210,6 +210,24 @@ void main() {
     expect(await cache.read('local user/2'), isNull);
   });
 
+  test('read tolerates missing and corrupt snapshots and recovers on the next hit', () async {
+    final directory = await Directory.systemTemp.createTemp('plezy-discover-cache-read');
+    addTearDown(() => directory.delete(recursive: true));
+    final cache = DiscoverHomeCache(directoryProvider: () async => directory);
+
+    expect(await cache.read('profile'), isNull);
+    await cache.write('profile', snapshot('valid'));
+    expect((await cache.read('profile'))!.hubs.single.title, 'valid');
+
+    final files = await Directory('${directory.path}/discover_home').list().where((entry) => entry is File).toList();
+    expect(files, hasLength(1));
+    await (files.single as File).writeAsString('{invalid json');
+    expect(await cache.read('profile'), isNull);
+
+    await cache.write('profile', snapshot('recovered'));
+    expect((await cache.read('profile'))!.hubs.single.title, 'recovered');
+  });
+
   test('clearAll invalidates writes queued by pre-logout cache instances', () async {
     final directory = await Directory.systemTemp.createTemp('plezy-discover-cache-clear');
     addTearDown(() => directory.delete(recursive: true));
