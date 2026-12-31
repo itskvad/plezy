@@ -1016,7 +1016,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
   Widget _buildContent(BuildContext context) {
     if (StartupTimings.enabled &&
         StartupTimings.canReportHomeFrame(
-          activeTab: TickerMode.of(context),
+          activeTab: TickerMode.valuesOf(context).enabled,
           currentRoute: ModalRoute.of(context)?.isCurrent ?? false,
           covered: _switchingProfile || _isLoading || _errorMessage != null,
           hasContent: _onDeck.isNotEmpty || _hubs.any((hub) => hub.items.isNotEmpty),
@@ -1025,7 +1025,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         if (!StartupTimings.canReportHomeFrame(
-          activeTab: TickerMode.of(this.context),
+          activeTab: TickerMode.valuesOf(this.context).enabled,
           currentRoute: ModalRoute.of(this.context)?.isCurrent ?? false,
           covered: _switchingProfile || _isLoading || _errorMessage != null,
           hasContent: _onDeck.isNotEmpty || _hubs.any((hub) => hub.items.isNotEmpty),

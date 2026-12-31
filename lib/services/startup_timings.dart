@@ -61,10 +61,9 @@ class StartupTimings {
     required int Function() now,
     required void Function(String) emit,
     Future<void> Function(String)? save,
-  }) : _now = now,
-       _emit = emit,
-       _save = save,
-       _start = now();
+  }) : this._(now, emit, save);
+
+  StartupTimings._(this._now, this._emit, this._save) : _start = _now();
 
   static const enabled = bool.fromEnvironment('PLEZY_STARTUP_TIMINGS');
   static final instance = StartupTimings(now: _monotonicMilliseconds, emit: (_) {}, save: _saveTimings);
