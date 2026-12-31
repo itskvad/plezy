@@ -19,6 +19,12 @@ enum StartupTimingEvent {
   downloadStorage,
   appFrame,
   cachedHomeReady,
+  // First observed attempts, which may miss or fail. Read includes path and
+  // existence checks. Decode includes isolate scheduling and transfer.
+  homeSnapshotRead,
+  homeSnapshotDecode,
+  // Synchronous JSON-ready map construction only, excluding JSON encoding and I/O.
+  homeSnapshotMapBuild,
   networkHubsReady,
   networkOnDeckReady,
   homeLibraryDiscovery,

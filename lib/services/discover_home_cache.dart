@@ -8,6 +8,7 @@ import '../media/media_hub.dart';
 import '../media/media_item.dart';
 import '../utils/app_logger.dart';
 import '../utils/isolate_helper.dart';
+import 'startup_timings.dart';
 
 /// The last committed Discover home state, persisted per profile.
 ///
@@ -62,15 +63,25 @@ class DiscoverHomeCache {
   final int _generationAtCreation = _generation;
 
   Future<DiscoverHomeSnapshot?> read(String profileId) async {
+    final timings = StartupTimings.enabled ? StartupTimings.instance : null;
+    final started = timings?.now();
     try {
       final file = File(await _path(profileId));
       if (!await file.exists()) return null;
       final raw = await file.readAsString();
-      if (raw.length < _isolateThreshold) return _decode(raw);
-      return await tryIsolateRun(() => _decode(raw));
+      timings?.mark(StartupTimingEvent.homeSnapshotRead, startedAt: started);
+      final decodeStarted = timings?.now();
+      try {
+        if (raw.length < _isolateThreshold) return _decode(raw);
+        return await tryIsolateRun(() => _decode(raw));
+      } finally {
+        timings?.mark(StartupTimingEvent.homeSnapshotDecode, startedAt: decodeStarted);
+      }
     } catch (e, st) {
       appLogger.d('Discover home cache read failed', error: e, stackTrace: st);
       return null;
+    } finally {
+      timings?.mark(StartupTimingEvent.homeSnapshotRead, startedAt: started);
     }
   }
 
@@ -106,7 +117,14 @@ class DiscoverHomeCache {
       // Build the JSON-ready map on this isolate (MediaItem.toJson is cheap
       // compared with the file write) and encode it off-isolate: a home pass
       // can carry several hundred items.
-      final encoded = _encode(snapshot);
+      final timings = StartupTimings.enabled ? StartupTimings.instance : null;
+      final started = timings?.now();
+      late final Map<String, dynamic> encoded;
+      try {
+        encoded = _encode(snapshot);
+      } finally {
+        timings?.mark(StartupTimingEvent.homeSnapshotMapBuild, startedAt: started);
+      }
       final json = await tryIsolateRun(() => jsonEncode(encoded));
       final path = await _path(profileId);
       final file = File(path);
