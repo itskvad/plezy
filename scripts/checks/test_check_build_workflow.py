@@ -2,9 +2,13 @@
 """Behavior tests for the privileged build-workflow guard."""
 
 from pathlib import Path
+import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 
 
@@ -16,6 +20,30 @@ WINDOWS_CMAKE = ROOT / "windows/CMakeLists.txt"
 
 
 class BuildWorkflowGuardTest(unittest.TestCase):
+    def test_startup_diagnostics_trust_gate(self) -> None:
+        bash = shutil.which("bash")
+        if not bash or subprocess.run([bash, "-c", "exit 0"], capture_output=True).returncode:
+            self.skipTest("A working Bash is required for the workflow guard")
+        trust = self._workflow().split("  validate-trusted-ref:\n", 1)[1].split("\n  build-android:", 1)[0]
+        script = textwrap.dedent(trust.split("        run: |\n", 1)[1])
+        base = dict(GITHUB_REF="refs/heads/main", RELEASE_TAG="", STARTUP_TIMINGS="true",
+                    BUILD_ANDROID="false", BUILD_IOS="false", BUILD_MACOS="false",
+                    BUILD_WINDOWS="true", BUILD_LINUX="false")
+        cases = [({}, True), ({"RELEASE_TAG": "v1"}, False),
+                 ({"BUILD_ANDROID": "true"}, False), ({"BUILD_IOS": "true"}, False),
+                 ({"BUILD_MACOS": "true"}, False), ({"BUILD_LINUX": "true"}, False),
+                 ({"BUILD_WINDOWS": "false"}, False),
+                 ({"GITHUB_REF": "refs/heads/untrusted"}, False),
+                 ({"GITHUB_REF": "refs/heads/codex/sync-upstream-2026-11-18"}, True),
+                 ({"GITHUB_REF": "refs/heads/codex/sync-upstream-2026-11-18", "RELEASE_TAG": "v1"}, False),
+                 ({"STARTUP_TIMINGS": "false", "RELEASE_TAG": "v1", "BUILD_ANDROID": "true",
+                   "BUILD_IOS": "true", "BUILD_MACOS": "true", "BUILD_LINUX": "true"}, True)]
+        for overrides, allowed in cases:
+            with self.subTest(overrides=overrides):
+                result = subprocess.run([bash, "-c", script], env={**os.environ, **base, **overrides},
+                                        capture_output=True, text=True, timeout=15)
+                self.assertEqual(result.returncode == 0, allowed, result.stderr)
+
     def _run(
         self,
         workflow: str,
@@ -197,12 +225,7 @@ class BuildWorkflowGuardTest(unittest.TestCase):
         self.assertIn("must require an explicit release tag", result.stderr)
 
     def test_release_run_without_tagged_name_is_rejected(self) -> None:
-        workflow = self._workflow().replace(
-            "run-name: ${{ inputs.release_tag != '' && format('Release {0}', inputs.release_tag) "
-            "|| format('Build {0}', github.sha) }}\n",
-            "",
-            1,
-        )
+        workflow = re.sub(r"(?m)^run-name: .*\n", "", self._workflow(), count=1)
         self.assertNotEqual(workflow, self._workflow(), "fixture mutation no longer matches workflow")
 
         result = self._run(workflow)

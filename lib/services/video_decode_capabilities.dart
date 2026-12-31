@@ -70,6 +70,9 @@ class VideoDecodeCapabilities {
       _singleton.getInstance(VideoDecodeCapabilities._, (instance) => instance._detect());
 
   Future<void> _detect() async {
+    // Windows has no decoder probe implementation. Avoid a platform-channel
+    // round trip during startup and retain the unprobed, accept-both fallback.
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) return;
     try {
       final result = await deviceChannel.invokeMapMethod<String, dynamic>('getVideoDecodeCapabilities');
       if (result == null) return;

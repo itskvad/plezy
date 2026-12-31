@@ -12,6 +12,7 @@ import '../mixins/event_aware.dart';
 import '../services/settings_service.dart';
 import '../services/data_aggregation_service.dart';
 import '../services/discover_home_cache.dart';
+import '../services/startup_timings.dart';
 import '../services/system_shelf_service.dart';
 import '../utils/app_logger.dart';
 import '../utils/coalesced_load_coordinator.dart';
@@ -523,6 +524,9 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
         appLogger.d('DiscoverProvider: on-deck pass disrupted with no prior content; keeping loading state');
       } else {
         _applyOnDeck(fetchedOnDeck.items, copies: fetchedOnDeck.copies);
+        if (StartupTimings.enabled && _onDeck.isNotEmpty) {
+          StartupTimings.instance.mark(StartupTimingEvent.networkOnDeckReady);
+        }
         ++expectedCommitRevision;
         replacedOnDeck = true;
         _onDeckState = DiscoverLoadState.loaded;
@@ -567,6 +571,9 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
 
       appLogger.d('DiscoverProvider: ${_onDeck.length} on-deck items, ${filteredHubs.length} hubs');
       _replaceHubs(filteredHubs);
+      if (StartupTimings.enabled && filteredHubs.any((hub) => hub.items.isNotEmpty)) {
+        StartupTimings.instance.mark(StartupTimingEvent.networkHubsReady);
+      }
       ++expectedCommitRevision;
       _hubsState = DiscoverLoadState.loaded;
       _loadedHubServerIds = _authoritativeSucceededServerIds(
@@ -662,6 +669,9 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
       // Preserve the write time so `refreshIfStale` still treats the snapshot
       // as old and a resume/tab-show fetches instead of trusting it.
       _hubsLoadedAt = snapshot.savedAt;
+      if (StartupTimings.enabled && (snapshot.onDeck.isNotEmpty || snapshot.hubs.any((hub) => hub.items.isNotEmpty))) {
+        StartupTimings.instance.mark(StartupTimingEvent.cachedHomeReady);
+      }
       safeNotifyListeners();
     } catch (e, st) {
       appLogger.d('Discover home cache hydrate failed', error: e, stackTrace: st);

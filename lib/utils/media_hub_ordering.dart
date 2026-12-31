@@ -13,10 +13,15 @@ bool sortMediaHubsByLibraryOrder(List<MediaHub> hubs, List<MediaLibrary> library
     orderByGlobalKey.putIfAbsent(libraryOrder[i].globalKey, () => i);
   }
 
-  final indexedHubs = [for (var i = 0; i < hubs.length; i++) (index: i, hub: hubs[i])];
+  // A hub without an explicit library can require scanning every item. Do
+  // that once per hub rather than on every comparison made by sort.
+  final indexedHubs = [
+    for (var i = 0; i < hubs.length; i++)
+      (index: i, hub: hubs[i], libraryIndex: _hubLibraryOrderIndex(hubs[i], orderByGlobalKey)),
+  ];
   indexedHubs.sort((a, b) {
-    final aIndex = _hubLibraryOrderIndex(a.hub, orderByGlobalKey);
-    final bIndex = _hubLibraryOrderIndex(b.hub, orderByGlobalKey);
+    final aIndex = a.libraryIndex;
+    final bIndex = b.libraryIndex;
     if (aIndex == null && bIndex == null) return a.index.compareTo(b.index);
     if (aIndex == null) return 1;
     if (bIndex == null) return -1;

@@ -2,6 +2,7 @@ import 'dart:async';
 import '../media/ids.dart';
 import 'dart:io' show Platform;
 import 'dart:math' as math;
+import '../services/startup_timings.dart';
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
@@ -92,6 +93,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
   int _seenLoadGeneration = 0;
 
   List<MediaItem> get _onDeck => _discover.onDeck;
+  bool _homeFrameReported = false;
   List<MediaHub> get _hubs => _discover.hubs;
   bool get _hasMoreContinueWatching => _discover.hasMoreContinueWatching;
   bool get _isLoading => _discover.isLoading;
@@ -1012,6 +1014,29 @@ class _DiscoverScreenState extends State<DiscoverScreen>
   }
 
   Widget _buildContent(BuildContext context) {
+    if (StartupTimings.enabled &&
+        StartupTimings.canReportHomeFrame(
+          activeTab: TickerMode.valuesOf(context).enabled,
+          currentRoute: ModalRoute.of(context)?.isCurrent ?? false,
+          covered: _switchingProfile || _isLoading || _errorMessage != null,
+          hasContent: _onDeck.isNotEmpty || _hubs.any((hub) => hub.items.isNotEmpty),
+          reported: _homeFrameReported,
+        )) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (!StartupTimings.canReportHomeFrame(
+          activeTab: TickerMode.valuesOf(this.context).enabled,
+          currentRoute: ModalRoute.of(this.context)?.isCurrent ?? false,
+          covered: _switchingProfile || _isLoading || _errorMessage != null,
+          hasContent: _onDeck.isNotEmpty || _hubs.any((hub) => hub.items.isNotEmpty),
+          reported: _homeFrameReported,
+        )) {
+          return;
+        }
+        _homeFrameReported = true;
+        StartupTimings.instance.mark(StartupTimingEvent.homeContentFrame);
+      });
+    }
     final svc = SettingsService.instance;
     final showHeroSection = svc.read(SettingsService.showHeroSection);
 

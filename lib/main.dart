@@ -108,6 +108,7 @@ import 'services/base_shared_preferences_service.dart';
 import 'services/prefs_recovery.dart';
 import 'services/sensitive_prefs.dart';
 import 'services/startup_diagnostics.dart';
+import 'services/startup_timings.dart';
 import 'utils/dialogs.dart';
 import 'widgets/dialog_action_button.dart';
 import 'widgets/startup_failure_view.dart';
@@ -150,6 +151,7 @@ void _registerTvosPlatformPlugins() {
 }
 
 void main() {
+  if (StartupTimings.enabled) StartupTimings.start();
   final binding = PlezyWidgetsBinding.ensureInitialized();
   if (agentControlEnabled) AgentControlService.instance.register();
   AndroidExitDiagnostics.markStartupPhase(AndroidStartupPhase.dartMain);
@@ -238,10 +240,13 @@ Future<StartupThemeResolution> _resolveStartupTheme() async {
 /// catch-all reported a bare `error.runtimeType`, so a startup failure could
 /// not even be attributed to one of four concurrent steps (#1732).
 Future<T> _gatePhase<T>(StartupPhase phase, Future<T> Function() step) async {
+  final started = StartupTimings.enabled ? StartupTimings.instance.now() : null;
   try {
     return await step();
   } catch (error, stackTrace) {
     Error.throwWithStackTrace(StartupPhaseException(phase, error), stackTrace);
+  } finally {
+    if (StartupTimings.enabled) StartupTimings.instance.mark(StartupTimingEvent.fromPhase(phase), startedAt: started);
   }
 }
 
@@ -262,6 +267,7 @@ Future<void> _optionalGatePhase(
   Future<void> Function() step, {
   Duration timeout = _optionalPhaseTimeout,
 }) async {
+  final started = StartupTimings.enabled ? StartupTimings.instance.now() : null;
   // Keep a handler on the original future. `timeout` abandons the work rather
   // than cancelling it, so a late failure would otherwise land as an unhandled
   // async error long after the gate moved on.
@@ -272,6 +278,8 @@ Future<void> _optionalGatePhase(
     await work.timeout(timeout);
   } on TimeoutException {
     appLogger.w('Optional startup phase "${phase.id}" did not finish in ${timeout.inSeconds}s; continuing without it');
+  } finally {
+    if (StartupTimings.enabled) StartupTimings.instance.mark(StartupTimingEvent.fromPhase(phase), startedAt: started);
   }
 }
 
@@ -1467,6 +1475,11 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (StartupTimings.enabled) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        StartupTimings.instance.mark(StartupTimingEvent.appFrame);
+      });
+    }
 
     // The watchdog's first useful sample is at least 15 seconds away; install
     // its timer only after the first app frame has completed.
