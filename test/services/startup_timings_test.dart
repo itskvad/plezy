@@ -84,4 +84,24 @@ void main() {
     timings.mark(StartupTimingEvent.homeHubPostProcessing, durationMs: 7);
     expect(lines, ['homeHubPostProcessing elapsed_ms=0 duration_ms=7']);
   });
+
+  test('snapshot phases record only fixed labels and elapsed durations', () {
+    final lines = <String>[];
+    var time = 0;
+    final timings = StartupTimings(now: () => time, emit: lines.add);
+    for (final event in [
+      StartupTimingEvent.homeSnapshotRead,
+      StartupTimingEvent.homeSnapshotDecode,
+      StartupTimingEvent.homeSnapshotMapBuild,
+    ]) {
+      final start = time;
+      time += 3;
+      timings.mark(event, startedAt: start);
+    }
+    expect(lines, [
+      'homeSnapshotRead elapsed_ms=3 duration_ms=3',
+      'homeSnapshotDecode elapsed_ms=6 duration_ms=3',
+      'homeSnapshotMapBuild elapsed_ms=9 duration_ms=3',
+    ]);
+  });
 }
