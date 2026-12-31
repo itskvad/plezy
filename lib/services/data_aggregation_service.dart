@@ -19,6 +19,7 @@ import '../utils/media_server_http_client.dart';
 import '../utils/media_server_timeouts.dart';
 import 'local_playback_history.dart';
 import 'multi_server_manager.dart';
+import 'startup_timings.dart';
 
 /// A row a successful response actually returned, paired with the immutable
 /// cache scope of the client that fetched it.
@@ -600,7 +601,16 @@ class DataAggregationService {
     // (Plex) need it to detect visible music libraries, whose hubs the
     // global-hub endpoint excludes. One `fetchLibraries` per server, served
     // from the per-backend API cache when warm.
-    final libraryFetch = useGlobalHubs ? await getMediaLibrariesFromAllServers(serverIds: serverIds) : null;
+    final timings = StartupTimings.enabled && serverIds == null && useGlobalHubs ? StartupTimings.instance : null;
+    final libraryStarted = timings?.now();
+    LibraryAggregationResult? libraryFetch;
+    try {
+      libraryFetch = useGlobalHubs ? await getMediaLibrariesFromAllServers(serverIds: serverIds) : null;
+    } finally {
+      if (useGlobalHubs && timings != null) {
+        timings.mark(StartupTimingEvent.homeLibraryDiscovery, startedAt: libraryStarted);
+      }
+    }
     final libraries = libraryFetch == null ? null : _groupLibrariesByServer(libraryFetch.libraries);
     final legSucceededServerIds = <String>{};
     final legFailedServerIds = <String>{if (libraryFetch != null) ...libraryFetch.failedServerIds};
@@ -608,95 +618,111 @@ class DataAggregationService {
     final globalDiagnosticsByServer = <String, HubFetchDiagnostics>{};
     final observedRows = <ObservedRow>[];
 
-    final fetched = await _fanOut<MediaHub>(
-      clients,
-      failureMessage: (serverId) => 'Failed to fetch hubs from server $serverId',
-      fetch: (serverId, client) async {
-        final serverLibraries = libraries?[serverId];
-        final shouldUseGlobalHubs = useGlobalHubs && client.capabilities.richHubs;
-        final prefetchDegraded = legFailedServerIds.contains(serverId) || legCancelledServerIds.contains(serverId);
-        final hubItemLimit = limit ?? defaultHubPreviewLimit;
-        List<MediaHub> hubs;
-        if (shouldUseGlobalHubs) {
-          // Both legs are independent, so start them before awaiting either.
-          // Spreading `...await a, ...await b` into one list literal evaluates
-          // them in order, which serialised the music rows behind the global
-          // hub round trip.
-          final globalDiagnostics = HubFetchDiagnostics();
-          globalDiagnosticsByServer[serverId] = globalDiagnostics;
-          final globalFuture = client.fetchGlobalHubs(
-            limit: hubItemLimit,
-            includePlaybackHubs: includePlaybackHubs,
-            diagnostics: globalDiagnostics,
-          );
-          // Plex's promoted/global hub endpoint never includes music
-          // libraries — append their per-library hubs so music rows
-          // reach home. A failed prefetch cannot establish that there
-          // are no visible music libraries, so it is not a successful no-op.
-          final musicFuture = prefetchDegraded
-              ? null
-              : _fetchLibraryHubsForClient(
-                  client,
-                  limit: hubItemLimit,
-                  hiddenLibraryKeys: hiddenLibraryKeys,
-                  includePlaybackHubs: includePlaybackHubs,
-                  libraries: serverLibraries ?? const [],
-                  kinds: const {MediaKind.artist},
-                );
-          Object? globalError;
-          StackTrace? globalStackTrace;
-          List<MediaHub> globalHubs = const [];
-          try {
-            globalHubs = await globalFuture;
-          } catch (error, stackTrace) {
-            globalDiagnostics.recordFailure(error);
-            globalError = error;
-            globalStackTrace = stackTrace;
-          }
-          final music = musicFuture == null ? null : await musicFuture;
-          if (globalHubs.isNotEmpty || (!globalDiagnostics.failed && !globalDiagnostics.cancelled)) {
-            legSucceededServerIds.add(serverId);
-          }
-          if (music != null) {
-            // The music append is optional: it must not vouch for the server
-            // when the global leg failed or was cancelled (Plex records that
-            // in diagnostics and returns [] instead of throwing), or a lone
-            // music row would replace every cached movie/TV home row.
-            if (music.succeeded && !globalDiagnostics.failed && !globalDiagnostics.cancelled) {
+    final postWatch = timings == null ? null : Stopwatch();
+    final fanoutStarted = timings?.now();
+    late final _FanOutResult<MediaHub> fetched;
+    try {
+      fetched = await _fanOut<MediaHub>(
+        clients,
+        failureMessage: (serverId) => 'Failed to fetch hubs from server $serverId',
+        fetch: (serverId, client) async {
+          final serverLibraries = libraries?[serverId];
+          final shouldUseGlobalHubs = useGlobalHubs && client.capabilities.richHubs;
+          final prefetchDegraded = legFailedServerIds.contains(serverId) || legCancelledServerIds.contains(serverId);
+          final hubItemLimit = limit ?? defaultHubPreviewLimit;
+          List<MediaHub> hubs;
+          if (shouldUseGlobalHubs) {
+            // Both legs are independent, so start them before awaiting either.
+            // Spreading `...await a, ...await b` into one list literal evaluates
+            // them in order, which serialised the music rows behind the global
+            // hub round trip.
+            final globalDiagnostics = HubFetchDiagnostics();
+            globalDiagnosticsByServer[serverId] = globalDiagnostics;
+            final globalFuture = client.fetchGlobalHubs(
+              limit: hubItemLimit,
+              includePlaybackHubs: includePlaybackHubs,
+              diagnostics: globalDiagnostics,
+            );
+            // Plex's promoted/global hub endpoint never includes music
+            // libraries — append their per-library hubs so music rows
+            // reach home. A failed prefetch cannot establish that there
+            // are no visible music libraries, so it is not a successful no-op.
+            final musicFuture = prefetchDegraded
+                ? null
+                : _fetchLibraryHubsForClient(
+                    client,
+                    limit: hubItemLimit,
+                    hiddenLibraryKeys: hiddenLibraryKeys,
+                    includePlaybackHubs: includePlaybackHubs,
+                    libraries: serverLibraries ?? const [],
+                    kinds: const {MediaKind.artist},
+                  );
+            Object? globalError;
+            StackTrace? globalStackTrace;
+            List<MediaHub> globalHubs = const [];
+            try {
+              globalHubs = await globalFuture;
+            } catch (error, stackTrace) {
+              globalDiagnostics.recordFailure(error);
+              globalError = error;
+              globalStackTrace = stackTrace;
+            }
+            final music = musicFuture == null ? null : await musicFuture;
+            if (globalHubs.isNotEmpty || (!globalDiagnostics.failed && !globalDiagnostics.cancelled)) {
               legSucceededServerIds.add(serverId);
             }
-            if (music.failed) legFailedServerIds.add(serverId);
-            if (music.cancelled) legCancelledServerIds.add(serverId);
+            if (music != null) {
+              // The music append is optional: it must not vouch for the server
+              // when the global leg failed or was cancelled (Plex records that
+              // in diagnostics and returns [] instead of throwing), or a lone
+              // music row would replace every cached movie/TV home row.
+              if (music.succeeded && !globalDiagnostics.failed && !globalDiagnostics.cancelled) {
+                legSucceededServerIds.add(serverId);
+              }
+              if (music.failed) legFailedServerIds.add(serverId);
+              if (music.cancelled) legCancelledServerIds.add(serverId);
+            }
+            if (globalError != null) Error.throwWithStackTrace(globalError, globalStackTrace!);
+            hubs = [...globalHubs, if (music != null) ...music.hubs];
+          } else {
+            // A fallback backend cannot run a hub leg without the libraries its
+            // prefetch failed to discover.
+            if (useGlobalHubs && prefetchDegraded) return const <MediaHub>[];
+            final libraryHubs = await _fetchLibraryHubsForClient(
+              client,
+              limit: hubItemLimit,
+              hiddenLibraryKeys: hiddenLibraryKeys,
+              includePlaybackHubs: includePlaybackHubs,
+              libraries: useGlobalHubs ? serverLibraries : null,
+            );
+            if (libraryHubs.succeeded || (!libraryHubs.failed && !libraryHubs.cancelled)) {
+              legSucceededServerIds.add(serverId);
+            }
+            if (libraryHubs.failed) legFailedServerIds.add(serverId);
+            if (libraryHubs.cancelled) legCancelledServerIds.add(serverId);
+            hubs = libraryHubs.hubs;
           }
-          if (globalError != null) Error.throwWithStackTrace(globalError, globalStackTrace!);
-          hubs = [...globalHubs, if (music != null) ...music.hubs];
-        } else {
-          // A fallback backend cannot run a hub leg without the libraries its
-          // prefetch failed to discover.
-          if (useGlobalHubs && prefetchDegraded) return const <MediaHub>[];
-          final libraryHubs = await _fetchLibraryHubsForClient(
-            client,
-            limit: hubItemLimit,
-            hiddenLibraryKeys: hiddenLibraryKeys,
-            includePlaybackHubs: includePlaybackHubs,
-            libraries: useGlobalHubs ? serverLibraries : null,
-          );
-          if (libraryHubs.succeeded || (!libraryHubs.failed && !libraryHubs.cancelled)) {
-            legSucceededServerIds.add(serverId);
+          postWatch?.start();
+          late final List<MediaHub> processed;
+          try {
+            processed = _postProcessHubs(hubs, serverId: ServerId(serverId), hiddenLibraryKeys: hiddenLibraryKeys);
+          } finally {
+            postWatch?.stop();
           }
-          if (libraryHubs.failed) legFailedServerIds.add(serverId);
-          if (libraryHubs.cancelled) legCancelledServerIds.add(serverId);
-          hubs = libraryHubs.hubs;
-        }
-        final processed = _postProcessHubs(hubs, serverId: ServerId(serverId), hiddenLibraryKeys: hiddenLibraryKeys);
-        final scope = client.cacheServerId;
-        observedRows.addAll([
-          for (final hub in processed)
-            for (final item in hub.items) (item: item, clientScope: scope),
-        ]);
-        return processed;
-      },
-    );
+          final scope = client.cacheServerId;
+          observedRows.addAll([
+            for (final hub in processed)
+              for (final item in hub.items) (item: item, clientScope: scope),
+          ]);
+          return processed;
+        },
+      );
+    } finally {
+      timings?.mark(StartupTimingEvent.homeHubFanOut, startedAt: fanoutStarted);
+      if (timings != null && postWatch != null) {
+        timings.mark(StartupTimingEvent.homeHubPostProcessing, durationMs: postWatch.elapsedMilliseconds);
+      }
+    }
 
     for (final entry in globalDiagnosticsByServer.entries) {
       if (entry.value.failed) legFailedServerIds.add(entry.key);

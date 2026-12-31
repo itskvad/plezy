@@ -77,4 +77,11 @@ void main() {
       'appFrame elapsed_ms=30',
     ]);
   });
+
+  test('records an accumulated subphase duration', () {
+    final lines = <String>[];
+    final timings = StartupTimings(now: () => 20, emit: lines.add);
+    timings.mark(StartupTimingEvent.homeHubPostProcessing, durationMs: 7);
+    expect(lines, ['homeHubPostProcessing elapsed_ms=0 duration_ms=7']);
+  });
 }
