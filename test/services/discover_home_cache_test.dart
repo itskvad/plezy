@@ -19,6 +19,9 @@ void main() {
     addTearDown(() => directory.delete(recursive: true));
     final entered = Completer<void>();
     final release = Completer<void>();
+    addTearDown(() {
+      if (!release.isCompleted) release.complete();
+    });
     var calls = 0;
     final cache = DiscoverHomeCache(
       directoryProvider: () async {
@@ -30,12 +33,13 @@ void main() {
       },
     );
     final active = cache.write('a', snapshot('active'));
-    await entered.future;
+    await entered.future.timeout(const Duration(seconds: 10));
     final earlier = cache.write('a', snapshot('earlier'));
     final latest = cache.write('a', snapshot('latest'));
-    expect(identical(earlier, latest), isTrue);
+    final shared = identical(earlier, latest);
     release.complete();
     await Future.wait([active, earlier, latest]);
+    expect(shared, isTrue);
     expect(calls, 2);
     expect((await cache.read('a'))!.hubs.single.title, 'latest');
   });
@@ -45,6 +49,9 @@ void main() {
     addTearDown(() => directory.delete(recursive: true));
     final entered = Completer<void>();
     final release = Completer<void>();
+    addTearDown(() {
+      if (!release.isCompleted) release.complete();
+    });
     var calls = 0;
     final cache = DiscoverHomeCache(
       directoryProvider: () async {
@@ -56,14 +63,15 @@ void main() {
       },
     );
     final active = cache.write('a', snapshot('active'));
-    await entered.future;
+    await entered.future.timeout(const Duration(seconds: 10));
     final superseded = cache.write('a', snapshot('superseded'));
     final latest = cache.write('a', snapshot('latest'));
-    expect(identical(superseded, latest), isTrue);
+    final shared = identical(superseded, latest);
     final other = cache.write('b', snapshot('other'));
     final afterOther = cache.write('a', snapshot('after other'));
     release.complete();
     await Future.wait([active, superseded, latest, other, afterOther]);
+    expect(shared, isTrue);
     expect(calls, 4);
     expect((await cache.read('a'))!.hubs.single.title, 'after other');
     expect((await cache.read('b'))!.hubs.single.title, 'other');
@@ -74,6 +82,9 @@ void main() {
     addTearDown(() => directory.delete(recursive: true));
     final entered = Completer<void>();
     final release = Completer<void>();
+    addTearDown(() {
+      if (!release.isCompleted) release.complete();
+    });
     var calls = 0;
     final cache = DiscoverHomeCache(
       directoryProvider: () async {
@@ -85,13 +96,14 @@ void main() {
       },
     );
     final active = cache.write('a', snapshot('active'));
-    await entered.future;
+    await entered.future.timeout(const Duration(seconds: 10));
     final beforeClear = cache.write('a', snapshot('before clear'));
     final clear = cache.clear('a');
     final afterClear = cache.write('a', snapshot('after clear'));
-    expect(identical(beforeClear, afterClear), isFalse);
+    final shared = identical(beforeClear, afterClear);
     release.complete();
     await Future.wait([active, beforeClear, clear, afterClear]);
+    expect(shared, isFalse);
     expect(calls, 4);
     expect((await cache.read('a'))!.hubs.single.title, 'after clear');
   });
@@ -101,6 +113,9 @@ void main() {
     addTearDown(() => directory.delete(recursive: true));
     final entered = Completer<void>();
     final release = Completer<void>();
+    addTearDown(() {
+      if (!release.isCompleted) release.complete();
+    });
     var calls = 0;
     Future<Directory> provider() async {
       if (++calls == 1) {
@@ -113,16 +128,17 @@ void main() {
     final first = DiscoverHomeCache(directoryProvider: provider);
     final second = DiscoverHomeCache(directoryProvider: provider);
     final active = first.write('a', snapshot('active'));
-    await entered.future;
+    await entered.future.timeout(const Duration(seconds: 10));
     final queued = first.write('a', snapshot('queued'));
     final barrier = second.write('a', snapshot('other instance'));
     final tail = first.write('a', snapshot('tail'));
-    expect(identical(queued, tail), isFalse);
+    final shared = identical(queued, tail);
     final logout = first.clearAll();
     final fresh = DiscoverHomeCache(directoryProvider: provider);
     final freshWrite = fresh.write('a', snapshot('fresh'));
     release.complete();
     await Future.wait([active, queued, barrier, tail, logout, freshWrite]);
+    expect(shared, isFalse);
     expect(calls, 3); // Active write, clearAll, and fresh write only.
     expect((await fresh.read('a'))!.hubs.single.title, 'fresh');
   });

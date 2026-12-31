@@ -310,6 +310,30 @@ for artifact in (
 release_if = re.search(r"(?m)^    if: (.+)$", release)
 require(release_if is not None, "release job must have an explicit condition")
 release_condition = release_if.group(1) if release_if else ""
+require("!inputs.startup_timings" in release_condition, "diagnostic builds must never publish releases")
+require(
+    re.search(r"(?m)^      startup_timings:\n[^\n]*\n        default: false\n        type: boolean", text) is not None,
+    "startup timings must be an opt-in boolean",
+)
+trust = job("validate-trusted-ref")
+require(
+    '"$STARTUP_TIMINGS" == "true"' in trust
+    and '"$RELEASE_TAG"' in trust
+    and all(f'"$BUILD_{platform}"' in trust for platform in ("ANDROID", "IOS", "MACOS", "WINDOWS", "LINUX"))
+    and trust.find('"$STARTUP_TIMINGS" == "true"') < trust.find('exit 0'),
+    "diagnostics must be restricted before the trusted branch early exit",
+)
+require(
+    "--dart-define=PLEZY_STARTUP_TIMINGS=true" in windows
+    and "STARTUP_TIMINGS: ${{ inputs.startup_timings }}" in windows
+    and "Where-Object { $_ -ne '--dart-define=ENABLE_SENTRY=true' }" in windows
+    and "'--dart-define=ENABLE_UPDATE_CHECK=false'" in windows,
+    "Windows diagnostics must pass the opt-in define",
+)
+require("!inputs.startup_timings" in named_step(windows, "Upload symbols to bugs.plezy.app"),
+        "diagnostics must not upload symbols externally")
+require("!inputs.startup_timings" in named_step(package_windows, "Sign installer for WinSparkle (EdDSA)"),
+        "diagnostics must not sign installers")
 for build_input in (
     "build_android",
     "build_ios",
