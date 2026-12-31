@@ -37,8 +37,14 @@ MediaHub _hub(List<MediaItem> items, {String id = 'recent', bool more = false, S
 void main() {
   test('shared lists skip item reads during a partial hub refresh', () {
     final items = _CountingItems([for (var i = 0; i < 100; i++) _item('$i')]);
-    final oldHubs = [_hub(items), _hub([_item('a')], id: 'other')];
-    final newHubs = [_hub(items), _hub([_item('b')], id: 'other')];
+    final oldHubs = [
+      _hub(items),
+      _hub([_item('a')], id: 'other'),
+    ];
+    final newHubs = [
+      _hub(items),
+      _hub([_item('b')], id: 'other'),
+    ];
 
     expect(sameBrowseHubsState(oldHubs, oldHubs), isTrue);
     expect(browseHubStateChanged(oldHubs, newHubs, 0), isFalse);

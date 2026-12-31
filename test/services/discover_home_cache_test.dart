@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -5,6 +6,143 @@ import 'package:plezy/media/media_hub.dart';
 import 'package:plezy/services/discover_home_cache.dart';
 
 void main() {
+  DiscoverHomeSnapshot snapshot(String title) => DiscoverHomeSnapshot(
+    onDeck: const [],
+    copies: const {},
+    hubs: [MediaHub(id: 'recent', title: title, type: 'movie', items: const [])],
+    hasMoreContinueWatching: false,
+    savedAt: DateTime.utc(2026),
+  );
+
+  test('coalesced callers await the newest persisted snapshot', () async {
+    final directory = await Directory.systemTemp.createTemp('plezy-cache-latest');
+    addTearDown(() => directory.delete(recursive: true));
+    final entered = Completer<void>();
+    final release = Completer<void>();
+    var calls = 0;
+    final cache = DiscoverHomeCache(
+      directoryProvider: () async {
+        if (++calls == 1) {
+          entered.complete();
+          await release.future;
+        }
+        return directory;
+      },
+    );
+    final active = cache.write('a', snapshot('active'));
+    await entered.future;
+    final earlier = cache.write('a', snapshot('earlier'));
+    final latest = cache.write('a', snapshot('latest'));
+    expect(identical(earlier, latest), isTrue);
+    release.complete();
+    await Future.wait([active, earlier, latest]);
+    expect(calls, 2);
+    expect((await cache.read('a'))!.hubs.single.title, 'latest');
+  });
+
+  test('pending writes coalesce only across the same cache and profile', () async {
+    final directory = await Directory.systemTemp.createTemp('plezy-cache-coalesce');
+    addTearDown(() => directory.delete(recursive: true));
+    final entered = Completer<void>();
+    final release = Completer<void>();
+    var calls = 0;
+    final cache = DiscoverHomeCache(
+      directoryProvider: () async {
+        if (++calls == 1) {
+          entered.complete();
+          await release.future;
+        }
+        return directory;
+      },
+    );
+    final active = cache.write('a', snapshot('active'));
+    await entered.future;
+    final superseded = cache.write('a', snapshot('superseded'));
+    final latest = cache.write('a', snapshot('latest'));
+    expect(identical(superseded, latest), isTrue);
+    final other = cache.write('b', snapshot('other'));
+    final afterOther = cache.write('a', snapshot('after other'));
+    release.complete();
+    await Future.wait([active, superseded, latest, other, afterOther]);
+    expect(calls, 4);
+    expect((await cache.read('a'))!.hubs.single.title, 'after other');
+    expect((await cache.read('b'))!.hubs.single.title, 'other');
+  });
+
+  test('clear separates pending writes', () async {
+    final directory = await Directory.systemTemp.createTemp('plezy-cache-barriers');
+    addTearDown(() => directory.delete(recursive: true));
+    final entered = Completer<void>();
+    final release = Completer<void>();
+    var calls = 0;
+    final cache = DiscoverHomeCache(
+      directoryProvider: () async {
+        if (++calls == 1) {
+          entered.complete();
+          await release.future;
+        }
+        return directory;
+      },
+    );
+    final active = cache.write('a', snapshot('active'));
+    await entered.future;
+    final beforeClear = cache.write('a', snapshot('before clear'));
+    final clear = cache.clear('a');
+    final afterClear = cache.write('a', snapshot('after clear'));
+    expect(identical(beforeClear, afterClear), isFalse);
+    release.complete();
+    await Future.wait([active, beforeClear, clear, afterClear]);
+    expect(calls, 4);
+    expect((await cache.read('a'))!.hubs.single.title, 'after clear');
+  });
+
+  test('different instances are barriers and new sessions survive clearAll', () async {
+    final directory = await Directory.systemTemp.createTemp('plezy-cache-sessions');
+    addTearDown(() => directory.delete(recursive: true));
+    final entered = Completer<void>();
+    final release = Completer<void>();
+    var calls = 0;
+    Future<Directory> provider() async {
+      if (++calls == 1) {
+        entered.complete();
+        await release.future;
+      }
+      return directory;
+    }
+
+    final first = DiscoverHomeCache(directoryProvider: provider);
+    final second = DiscoverHomeCache(directoryProvider: provider);
+    final active = first.write('a', snapshot('active'));
+    await entered.future;
+    final queued = first.write('a', snapshot('queued'));
+    final barrier = second.write('a', snapshot('other instance'));
+    final tail = first.write('a', snapshot('tail'));
+    expect(identical(queued, tail), isFalse);
+    final logout = first.clearAll();
+    final fresh = DiscoverHomeCache(directoryProvider: provider);
+    final freshWrite = fresh.write('a', snapshot('fresh'));
+    release.complete();
+    await Future.wait([active, queued, barrier, tail, logout, freshWrite]);
+    expect(calls, 3); // Active write, clearAll, and fresh write only.
+    expect((await fresh.read('a'))!.hubs.single.title, 'fresh');
+  });
+
+  test('failed writes complete and do not block later writes', () async {
+    final directory = await Directory.systemTemp.createTemp('plezy-cache-error');
+    addTearDown(() => directory.delete(recursive: true));
+    var fail = true;
+    final cache = DiscoverHomeCache(
+      directoryProvider: () async {
+        if (fail) throw const FileSystemException('test failure');
+        return directory;
+      },
+    );
+    await cache.write('a', snapshot('failed'));
+    fail = false;
+    await cache.write('a', snapshot('recovered'));
+    expect((await cache.read('a'))!.hubs.single.title, 'recovered');
+  });
+
   test('hub JSON round-trips every field the home cache renders', () {
     const hub = MediaHub(
       id: 'home.recent',

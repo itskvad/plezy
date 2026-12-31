@@ -30,6 +30,15 @@ class DiscoverHomeSnapshot {
   final DateTime savedAt;
 }
 
+class _PendingHomeWrite {
+  _PendingHomeWrite(this.cache, this.profileId, this.snapshot);
+
+  final DiscoverHomeCache cache;
+  final String profileId;
+  DiscoverHomeSnapshot snapshot;
+  late final Future<void> completion;
+}
+
 /// Reads and writes [DiscoverHomeSnapshot]s under the application support
 /// directory. Writes are best-effort: a cache failure must never disturb the
 /// load it is trying to accelerate.
@@ -39,6 +48,7 @@ class DiscoverHomeCache {
 
   static int _generation = 0;
   static Future<void> _operationChain = Future<void>.value();
+  static _PendingHomeWrite? _pendingWrite;
 
   static const int _version = 1;
   static const String _directoryName = 'discover_home';
@@ -67,13 +77,26 @@ class DiscoverHomeCache {
   Future<void> write(String profileId, DiscoverHomeSnapshot snapshot) {
     if (_generationAtCreation != _generation) return Future<void>.value();
 
+    // Only replace the tail of the queue before it starts. Other instances,
+    // profiles and clears are ordering barriers. All callers await the same
+    // write, including its flush and rename.
+    final pending = _pendingWrite;
+    if (pending != null && identical(pending.cache, this) && pending.profileId == profileId) {
+      pending.snapshot = snapshot;
+      return pending.completion;
+    }
+    final entry = _PendingHomeWrite(this, profileId, snapshot);
+
     // Serialize writes from every cache instance: separate providers can
     // otherwise collide on the same temp file, and logout must be able to
     // drain writes that were started by an instance it does not own.
     final next = _operationChain.then((_) {
+      if (identical(_pendingWrite, entry)) _pendingWrite = null;
       if (_generationAtCreation != _generation) return Future<void>.value();
-      return _writeOnce(profileId, snapshot);
+      return _writeOnce(profileId, entry.snapshot);
     });
+    entry.completion = next;
+    _pendingWrite = entry;
     _operationChain = next;
     return next;
   }
@@ -98,6 +121,7 @@ class DiscoverHomeCache {
   }
 
   Future<void> clear(String profileId) {
+    _pendingWrite = null;
     // Ordered behind any write already queued, so a profile deletion cannot
     // race a snapshot that was being persisted as the profile went away.
     final next = _operationChain.then((_) => _clearOnce(profileId));
@@ -117,6 +141,7 @@ class DiscoverHomeCache {
   /// Drops every profile's snapshot. Called on full logout so the next sign-in
   /// cannot paint the previous account's home for even one frame.
   Future<void> clearAll() {
+    _pendingWrite = null;
     // Invalidate writes queued by cache instances that existed before logout.
     // The clear itself is ordered after any write already in progress, so no
     // old snapshot can recreate the directory after it has been removed.
