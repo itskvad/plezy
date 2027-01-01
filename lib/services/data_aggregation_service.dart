@@ -1,5 +1,6 @@
 import 'dart:async';
 import '../media/ids.dart';
+import '../media/media_backend.dart';
 
 import '../media/media_hub.dart';
 import '../media/media_item.dart';
@@ -602,6 +603,10 @@ class DataAggregationService {
     // global-hub endpoint excludes. One `fetchLibraries` per server, served
     // from the per-backend API cache when warm.
     final timings = StartupTimings.enabled && serverIds == null && useGlobalHubs ? StartupTimings.instance : null;
+    // Keep the stages attributable to one server when multiple legs run at once.
+    final timedServerId = timings == null || !timings.claimHomeHubStages()
+        ? null
+        : clients.entries.where((entry) => entry.value.backend == MediaBackend.plex).firstOrNull?.key;
     final libraryStarted = timings?.now();
     LibraryAggregationResult? libraryFetch;
     try {
@@ -636,7 +641,7 @@ class DataAggregationService {
             // Spreading `...await a, ...await b` into one list literal evaluates
             // them in order, which serialised the music rows behind the global
             // hub round trip.
-            final globalDiagnostics = HubFetchDiagnostics();
+            final globalDiagnostics = HubFetchDiagnostics(startupTiming: serverId == timedServerId && timings != null);
             globalDiagnosticsByServer[serverId] = globalDiagnostics;
             final globalFuture = client.fetchGlobalHubs(
               limit: hubItemLimit,
@@ -647,7 +652,9 @@ class DataAggregationService {
             // libraries — append their per-library hubs so music rows
             // reach home. A failed prefetch cannot establish that there
             // are no visible music libraries, so it is not a successful no-op.
-            final musicFuture = prefetchDegraded
+            final musicTimings = serverId == timedServerId ? timings : null;
+            final musicStarted = musicTimings?.now();
+            final musicFetch = prefetchDegraded
                 ? null
                 : _fetchLibraryHubsForClient(
                     client,
@@ -657,6 +664,14 @@ class DataAggregationService {
                     libraries: serverLibraries ?? const [],
                     kinds: const {MediaKind.artist},
                   );
+            final musicFuture = musicFetch == null || musicTimings == null
+                ? musicFetch
+                : musicFetch.whenComplete(() {
+                    musicTimings.mark(StartupTimingEvent.homeMusicHubFetch, startedAt: musicStarted);
+                  });
+            // The global leg is awaited first. Observe errors immediately while
+            // retaining the future so the existing await still propagates them.
+            if (musicTimings != null) musicFuture?.ignore();
             Object? globalError;
             StackTrace? globalStackTrace;
             List<MediaHub> globalHubs = const [];

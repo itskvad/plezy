@@ -45,6 +45,10 @@ enum StartupTimingEvent {
   homeLibraryDiscovery,
   homeHubFanOut,
   homeHubPostProcessing,
+  plexGlobalHubRequest,
+  plexGlobalHubProcessing,
+  plexGlobalHubMapping,
+  homeMusicHubFetch,
   homeContentFrame;
 
   static StartupTimingEvent fromPhase(StartupPhase phase) => switch (phase) {
@@ -127,7 +131,16 @@ class StartupTimings {
   Timer? _fallbackTimer;
   bool _appReady = false;
   bool _flushed = false;
+  bool _homeHubStagesClaimed = false;
   Future<void> _writes = Future<void>.value();
+
+  /// Select one Home fanout for the detailed Plex stages. Later refreshes must
+  /// not fill in stages missing from the selected attempt.
+  bool claimHomeHubStages() {
+    if (_homeHubStagesClaimed) return false;
+    _homeHubStagesClaimed = true;
+    return true;
+  }
 
   /// Writes a bounded snapshot after a quiet period, outside the startup gate.
   /// Failures are deliberately ignored and never include paths or exception text.

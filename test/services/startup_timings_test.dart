@@ -5,6 +5,39 @@ import 'package:plezy/services/startup_diagnostics.dart';
 import 'package:plezy/services/startup_timings.dart';
 
 void main() {
+  test('home hub stages are claimed once per recorder', () {
+    final timings = StartupTimings(now: () => 0, emit: (_) {});
+    expect(timings.claimHomeHubStages(), isTrue);
+    expect(timings.claimHomeHubStages(), isFalse);
+    expect(timings.claimHomeHubStages(), isFalse);
+    final other = StartupTimings(now: () => 0, emit: (_) {});
+    expect(other.claimHomeHubStages(), isTrue);
+  });
+
+  test('hub timing markers contain only fixed labels and numeric timings', () {
+    var time = 0;
+    final lines = <String>[];
+    final timings = StartupTimings(now: () => time, emit: lines.add);
+    const events = [
+      StartupTimingEvent.plexGlobalHubRequest,
+      StartupTimingEvent.plexGlobalHubProcessing,
+      StartupTimingEvent.plexGlobalHubMapping,
+      StartupTimingEvent.homeMusicHubFetch,
+    ];
+    for (final event in events) {
+      final start = time;
+      time += 5;
+      timings.mark(event, startedAt: start);
+      timings.mark(event, startedAt: start);
+    }
+    expect(lines, [
+      'plexGlobalHubRequest elapsed_ms=5 duration_ms=5',
+      'plexGlobalHubProcessing elapsed_ms=10 duration_ms=5',
+      'plexGlobalHubMapping elapsed_ms=15 duration_ms=5',
+      'homeMusicHubFetch elapsed_ms=20 duration_ms=5',
+    ]);
+  });
+
   test('startup gap markers emit fixed labels and numeric durations', () {
     var time = 0;
     final lines = <String>[];

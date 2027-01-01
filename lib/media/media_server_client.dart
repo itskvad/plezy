@@ -100,6 +100,11 @@ abstract interface class GracefullyCloseable {
 /// than a fault, i.e. Emby's series-reconstruction deadline and its
 /// per-series probes.
 class HubFetchDiagnostics {
+  HubFetchDiagnostics({this.startupTiming = false});
+
+  /// Enables fixed-label timing for the selected Home request only.
+  final bool startupTiming;
+
   var _failed = false;
   var _cancelled = false;
 
