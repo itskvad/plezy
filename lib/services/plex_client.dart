@@ -33,6 +33,7 @@ import 'bif_thumbnail_service.dart';
 import 'file_info_parser.dart';
 import 'download_artwork_helpers.dart';
 import 'settings_service.dart';
+import 'startup_timings.dart';
 import 'library_query_translator.dart';
 import 'scrub_preview_source.dart';
 import '../utils/media_server_http_client.dart';
@@ -2520,32 +2521,45 @@ class PlexClient
     String? librarySectionTitle,
     bool Function(PlexMetadataDto)? filter,
     HubFetchDiagnostics? diagnostics,
+    bool timeGlobal = false,
   }) async {
+    final timings = StartupTimings.enabled && timeGlobal ? StartupTimings.instance : null;
     try {
-      final response = await retryTransientMediaServerCall(
-        operation: operation,
-        deadline: deadline,
-        call: (timeout, abort) => _getWithFailover(
-          path,
-          queryParameters: queryParameters,
-          timeout: timeout,
-          abort: abort,
-          allowEndpointFailover: false,
-        ),
-      );
+      final requestStarted = timings?.now();
+      late final MediaServerResponse response;
+      try {
+        response = await retryTransientMediaServerCall(
+          operation: operation,
+          deadline: deadline,
+          call: (timeout, abort) => _getWithFailover(
+            path,
+            queryParameters: queryParameters,
+            timeout: timeout,
+            abort: abort,
+            allowEndpointFailover: false,
+          ),
+        );
+      } finally {
+        timings?.mark(StartupTimingEvent.plexGlobalHubRequest, startedAt: requestStarted);
+      }
       final sid = serverId;
       final sname = serverName;
       final data = response.data as Map<String, dynamic>;
-      return await tryIsolateRun(
-        () => _processHubResponse(
-          data,
-          sid,
-          sname,
-          librarySectionID: librarySectionID,
-          librarySectionTitle: librarySectionTitle,
-          filter: filter,
-        ),
-      );
+      final processingStarted = timings?.now();
+      try {
+        return await tryIsolateRun(
+          () => _processHubResponse(
+            data,
+            sid,
+            sname,
+            librarySectionID: librarySectionID,
+            librarySectionTitle: librarySectionTitle,
+            filter: filter,
+          ),
+        );
+      } finally {
+        timings?.mark(StartupTimingEvent.plexGlobalHubProcessing, startedAt: processingStarted);
+      }
     } catch (e) {
       diagnostics?.recordFailure(e);
       appLogger.e('Failed to get $failureLabel: $e');
@@ -2582,6 +2596,7 @@ class PlexClient
         operation: 'Plex global hubs',
         deadline: MediaServerTimeouts.homeHubDeadline,
         failureLabel: 'global hubs',
+        timeGlobal: diagnostics?.startupTiming == true,
         diagnostics: diagnostics,
       );
 
@@ -4565,7 +4580,15 @@ class PlexClient
     HubFetchDiagnostics? diagnostics,
   }) async {
     final hubs = await _getGlobalHubs(limit: limit, diagnostics: diagnostics);
-    return hubs.map((h) => PlexMappers.mediaHub(h)).toList();
+    final timings = StartupTimings.enabled && diagnostics?.startupTiming == true ? StartupTimings.instance : null;
+    final started = timings?.now();
+    try {
+      return hubs.map((h) => PlexMappers.mediaHub(h)).toList();
+    } finally {
+      if (diagnostics?.failed != true && diagnostics?.cancelled != true) {
+        timings?.mark(StartupTimingEvent.plexGlobalHubMapping, startedAt: started);
+      }
+    }
   }
 
   @override
